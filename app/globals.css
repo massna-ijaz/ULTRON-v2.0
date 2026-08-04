@@ -1,0 +1,377 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: #000;
+  overflow: hidden;
+  font-family: "Courier New", monospace;
+}
+
+.orb-root {
+  position: fixed;
+  inset: 0;
+  cursor: grab;
+}
+
+.orb-root:active {
+  cursor: grabbing;
+}
+
+.orb-root canvas {
+  display: block;
+}
+
+/* Film grain overlay */
+.overlay-grain {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 10;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 150px;
+  mix-blend-mode: screen;
+}
+
+/* Scanline overlay */
+.overlay-scanlines {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 2px,
+    rgba(0, 0, 0, 0.15) 2px,
+    rgba(0, 0, 0, 0.15) 4px
+  );
+  opacity: 0.3;
+}
+
+/* Vignette */
+.overlay-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 40%,
+    rgba(0, 0, 0, 0.7) 100%
+  );
+}
+
+/* ——— HUD ——— */
+.hud {
+  position: fixed;
+  z-index: 20;
+  color: #00f0ff;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Courier New", monospace;
+  user-select: none;
+}
+
+/* Header & Branding */
+.hud-header {
+  top: 24px;
+  left: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hud-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hud-title {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 0.3em;
+  color: #ffffff;
+  text-shadow: 0 0 16px rgba(0, 240, 255, 0.9), 0 0 30px rgba(0, 140, 255, 0.6);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hud-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #00f0ff;
+  background: rgba(0, 240, 255, 0.12);
+  border: 1px solid rgba(0, 240, 255, 0.4);
+  padding: 2px 6px;
+  border-radius: 3px;
+  text-shadow: none;
+}
+
+.hud-subtitle {
+  font-size: 10px;
+  letter-spacing: 0.25em;
+  color: rgba(0, 240, 255, 0.65);
+  font-family: "Courier New", monospace;
+}
+
+.hud-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  color: rgba(255, 255, 255, 0.8);
+  font-family: "Courier New", monospace;
+  background: rgba(0, 15, 30, 0.6);
+  padding: 4px 10px;
+  border-left: 2px solid #00f0ff;
+  backdrop-filter: blur(4px);
+  width: fit-content;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #555566;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.2);
+  transition: all 0.3s ease;
+}
+
+.status-dot.active {
+  background: #00f0ff;
+  box-shadow: 0 0 10px #00f0ff, 0 0 20px #00f0ff;
+  animation: pulse-glow 1.5s infinite alternate;
+}
+
+.status-dot.listening {
+  background: #00ff88;
+  box-shadow: 0 0 10px #00ff88, 0 0 20px #00ff88;
+  animation: pulse-glow 0.8s infinite alternate;
+}
+
+@keyframes pulse-glow {
+  from { opacity: 0.6; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1.15); }
+}
+
+/* Audio Wave Visualizer */
+.hud-audio-wave {
+  top: 100px;
+  left: 24px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 24px;
+  pointer-events: none;
+}
+
+.wave-bar {
+  width: 4px;
+  background: #00ff88;
+  border-radius: 2px;
+  box-shadow: 0 0 8px #00ff88;
+  animation: wave-anim 0.6s infinite ease-in-out alternate;
+}
+
+.bar1 { height: 30%; animation-delay: 0.1s; }
+.bar2 { height: 75%; animation-delay: 0.25s; }
+.bar3 { height: 100%; animation-delay: 0.0s; }
+.bar4 { height: 60%; animation-delay: 0.35s; }
+.bar5 { height: 40%; animation-delay: 0.15s; }
+
+@keyframes wave-anim {
+  0% { height: 20%; }
+  100% { height: 100%; }
+}
+
+/* Controls Box */
+.hud-controls {
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.hud-btn {
+  min-width: 44px;
+  height: 42px;
+  padding: 0 14px;
+  background: rgba(0, 15, 35, 0.7);
+  border: 1px solid rgba(0, 240, 255, 0.45);
+  border-radius: 4px;
+  color: #00f0ff;
+  font-family: "Courier New", monospace;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  text-shadow: 0 0 6px rgba(0, 240, 255, 0.7);
+  box-shadow: 0 0 12px rgba(0, 140, 255, 0.15) inset, 0 4px 12px rgba(0, 0, 0, 0.5);
+  transition: all 0.2s ease;
+}
+
+.hud-btn:hover {
+  background: rgba(0, 50, 100, 0.85);
+  border-color: rgba(0, 240, 255, 0.9);
+  box-shadow:
+    0 0 16px rgba(0, 240, 255, 0.5),
+    0 0 14px rgba(0, 140, 255, 0.3) inset;
+  transform: translateY(-1px);
+}
+
+.hud-btn:active {
+  transform: translateY(1px);
+  background: rgba(0, 80, 160, 0.9);
+}
+
+.hud-btn[aria-pressed="true"] {
+  background: rgba(0, 180, 255, 0.25);
+  border-color: #00f0ff;
+  color: #ffffff;
+  box-shadow: 0 0 15px rgba(0, 240, 255, 0.6) inset;
+}
+
+.hud-btn.pulse-btn {
+  border-color: #00ff88;
+  color: #00ff88;
+  animation: pulse-border 1.2s infinite alternate;
+}
+
+@keyframes pulse-border {
+  from { border-color: rgba(0, 255, 136, 0.4); box-shadow: 0 0 6px rgba(0, 255, 136, 0.2); }
+  to { border-color: rgba(0, 255, 136, 1); box-shadow: 0 0 18px rgba(0, 255, 136, 0.6); }
+}
+
+.hud-row {
+  display: flex;
+  gap: 8px;
+}
+
+.hud-hint {
+  bottom: 24px;
+  left: 24px;
+  font-size: 11px;
+  line-height: 1.7;
+  letter-spacing: 0.12em;
+  color: rgba(0, 240, 255, 0.7);
+  font-family: "Courier New", monospace;
+  text-shadow: 0 0 8px rgba(0, 240, 255, 0.4);
+  pointer-events: none;
+  background: rgba(0, 10, 20, 0.5);
+  padding: 8px 14px;
+  border-radius: 4px;
+  border-left: 2px solid rgba(0, 240, 255, 0.4);
+  backdrop-filter: blur(4px);
+}
+
+.hud-hint .key {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1px solid rgba(0, 240, 255, 0.6);
+  border-radius: 3px;
+  margin-right: 5px;
+  font-size: 10px;
+  font-weight: bold;
+  background: rgba(0, 240, 255, 0.1);
+  color: #ffffff;
+}
+
+.hud-error {
+  font-size: 11px;
+  letter-spacing: 0.15em;
+  color: #ff3355;
+  background: rgba(40, 0, 10, 0.7);
+  padding: 4px 10px;
+  border: 1px solid rgba(255, 51, 85, 0.5);
+  border-radius: 4px;
+  text-shadow: 0 0 8px rgba(255, 51, 85, 0.8);
+  font-family: "Courier New", monospace;
+}
+
+/* ——— Camera preview panel ——— */
+.camera-panel {
+  position: relative;
+  width: 208px;
+  height: 156px;
+  display: none;
+  border: 1px solid rgba(0, 240, 255, 0.5);
+  border-radius: 4px;
+  overflow: hidden;
+  background: #000a14;
+  box-shadow: 0 0 20px rgba(0, 240, 255, 0.25);
+}
+
+.camera-panel.visible {
+  display: block;
+}
+
+.camera-frame-corner {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border: 2px solid #00f0ff;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.camera-frame-corner.top-left { top: 2px; left: 2px; border-right: none; border-bottom: none; }
+.camera-frame-corner.top-right { top: 2px; right: 2px; border-left: none; border-bottom: none; }
+.camera-frame-corner.bottom-left { bottom: 2px; left: 2px; border-right: none; border-top: none; }
+.camera-frame-corner.bottom-right { bottom: 2px; right: 2px; border-left: none; border-top: none; }
+
+.camera-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+  filter: sepia(1) hue-rotate(170deg) saturate(2.5) brightness(0.85) contrast(1.15);
+  opacity: 0.85;
+}
+
+.camera-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.camera-status {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 4px 6px;
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  font-weight: 700;
+  color: #00f0ff;
+  background: rgba(0, 10, 25, 0.85);
+  text-shadow: 0 0 6px rgba(0, 240, 255, 0.8);
+  font-family: "Courier New", monospace;
+  text-align: center;
+  border-top: 1px solid rgba(0, 240, 255, 0.3);
+}
+
+@media (max-width: 600px) {
+  .hud-hint {
+    display: none;
+  }
+}
+
