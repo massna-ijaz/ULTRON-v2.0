@@ -181,9 +181,9 @@ export default function JarvisOrb() {
     try {
       if (await tracker.start()) setCamera("on");
     } catch (err) {
-      tracker.stop();
-      // Turned off (and maybe on again) while starting: not this run's state to change
+      // Already stopped, and maybe replaced by a newer run: leave its state alone
       if (trackerRef.current !== tracker) return;
+      tracker.stop();
       console.error("Hand tracking initialization error:", err);
       trackerRef.current = null;
       setCamera("error");
@@ -203,6 +203,9 @@ export default function JarvisOrb() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Leave browser shortcuts such as Ctrl+R and Ctrl+V alone
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.repeat && /^[gv]$/i.test(e.key)) return;
       switch (e.key) {
         case "+":
         case "=":
