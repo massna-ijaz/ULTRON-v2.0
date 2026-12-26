@@ -426,92 +426,123 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     "impl Orb", "async {}", "spawn()", "arc::new", ".unwrap",
   ];
 
-  interface SpriteDrift {
-    phi: number;
-    theta: number;
-    r: number;
-    speed: number;
-  }
-
-  function makeTextSprite(text: string, size = 0.08) {
-    const c = document.createElement("canvas");
-    c.width = 256;
-    c.height = 32;
-    const ctx = c.getContext("2d")!;
-    ctx.font = "bold 14px Courier New";
-    const alpha = 0.35 + Math.random() * 0.55;
-    ctx.fillStyle = `rgba(0, ${(180 + Math.random() * 75) | 0}, 255, ${alpha})`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(text, 128, 16);
-    const tex = new THREE.CanvasTexture(c);
-    tex.minFilter = THREE.LinearFilter;
-    const s = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: tex,
-        transparent: true,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      }),
+  // Every label lives in one texture and each layer is one instanced draw call.
+  // The vertex shader does the drift and turns each label to face the camera.
+  const LABEL_W = 256;
+  const LABEL_H = 32;
+  const ATLAS_COLS = 4;
+  const atlasRows = Math.ceil(codeSnippets.length / ATLAS_COLS);
+  const atlasCanvas = document.createElement("canvas");
+  atlasCanvas.width = LABEL_W * ATLAS_COLS;
+  atlasCanvas.height = LABEL_H * atlasRows;
+  const atlasCtx = atlasCanvas.getContext("2d")!;
+  atlasCtx.font = "bold 14px Courier New";
+  atlasCtx.fillStyle = "#fff";
+  atlasCtx.textAlign = "center";
+  atlasCtx.textBaseline = "middle";
+  codeSnippets.forEach((text, i) => {
+    atlasCtx.fillText(
+      text,
+      ((i % ATLAS_COLS) + 0.5) * LABEL_W,
+      (Math.floor(i / ATLAS_COLS) + 0.5) * LABEL_H,
     );
-    s.scale.set(size * 5, size * 0.7, 1);
-    return s;
-  }
+  });
+  const atlasTexture = new THREE.CanvasTexture(atlasCanvas);
+  atlasTexture.minFilter = THREE.LinearFilter;
+  atlasTexture.generateMipmaps = false;
+
+  const textTime = { value: 0 };
+  const textMat = new THREE.ShaderMaterial({
+    uniforms: { uAtlas: { value: atlasTexture }, uTime: textTime },
+    vertexShader: `
+      attribute vec4 aOrbit; // phi, theta, radius, radians per second
+      attribute vec3 aLabel; // atlas column, atlas row, size
+      attribute vec2 aTint;  // green, alpha
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec2 vTint;
+      void main() {
+        float theta = aOrbit.y + aOrbit.w * uTime;
+        vec3 center = aOrbit.z * vec3(
+          sin(aOrbit.x) * cos(theta),
+          cos(aOrbit.x),
+          sin(aOrbit.x) * sin(theta)
+        );
+        vec4 mv = modelViewMatrix * vec4(center, 1.0);
+        mv.xy += position.xy * aLabel.z * vec2(5.0, 0.7);
+        gl_Position = projectionMatrix * mv;
+        vUv = (vec2(aLabel.x, aLabel.y) + vec2(uv.x, 1.0 - uv.y))
+          / vec2(${ATLAS_COLS}.0, ${atlasRows}.0);
+        vUv.y = 1.0 - vUv.y;
+        vTint = aTint;
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uAtlas;
+      varying vec2 vUv;
+      varying vec2 vTint;
+      void main() {
+        gl_FragColor = vec4(0.0, vTint.x, 1.0, texture2D(uAtlas, vUv).a * vTint.y);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
 
   function scatterText(count: number, sizeFn: () => number, rFn: () => number, speedScale: [number, number]) {
-    const group = new THREE.Group();
+    const orbit = new Float32Array(count * 4);
+    const label = new Float32Array(count * 3);
+    const tint = new Float32Array(count * 2);
     for (let i = 0; i < count; i++) {
-      const sp = makeTextSprite(
-        codeSnippets[Math.floor(Math.random() * codeSnippets.length)],
-        sizeFn(),
+      const snippet = Math.floor(Math.random() * codeSnippets.length);
+      const speed =
+        (speedScale[0] + Math.random() * speedScale[1]) *
+        (Math.random() > 0.5 ? 1 : -1);
+      orbit.set(
+        [Math.acos(2 * Math.random() - 1), Math.random() * Math.PI * 2, rFn(), speed],
+        i * 4,
       );
-      const phi = Math.acos(2 * Math.random() - 1);
-      const theta = Math.random() * Math.PI * 2;
-      const r = rFn();
-      sp.position.set(
-        r * Math.sin(phi) * Math.cos(theta),
-        r * Math.cos(phi),
-        r * Math.sin(phi) * Math.sin(theta),
-      );
-      sp.userData = {
-        phi,
-        theta,
-        r,
-        speed:
-          (speedScale[0] + Math.random() * speedScale[1]) *
-          (Math.random() > 0.5 ? 1 : -1),
-      } satisfies SpriteDrift;
-      group.add(sp);
+      label.set([snippet % ATLAS_COLS, Math.floor(snippet / ATLAS_COLS), sizeFn()], i * 3);
+      tint.set([(180 + Math.random() * 75) / 255, 0.35 + Math.random() * 0.55], i * 2);
     }
-    return group;
+
+    const quad = new THREE.PlaneGeometry(1, 1);
+    const geo = new THREE.InstancedBufferGeometry();
+    geo.index = quad.index;
+    geo.setAttribute("position", quad.getAttribute("position"));
+    geo.setAttribute("uv", quad.getAttribute("uv"));
+    geo.setAttribute("aOrbit", new THREE.InstancedBufferAttribute(orbit, 4));
+    geo.setAttribute("aLabel", new THREE.InstancedBufferAttribute(label, 3));
+    geo.setAttribute("aTint", new THREE.InstancedBufferAttribute(tint, 2));
+    const mesh = new THREE.Mesh(geo, textMat);
+    mesh.frustumCulled = false; // Positions only exist in the shader
+    return mesh;
   }
 
   // On outer sphere — dense text coverage
-  const textOuter = scatterText(
+  orbGroup.add(scatterText(
     1200,
     () => 0.04 + Math.random() * 0.04,
     () => R1 + 0.03 + Math.random() * 0.08,
-    [0.0002, 0.0008],
-  );
-  orbGroup.add(textOuter);
+    [0.012, 0.048],
+  ));
 
   // On inner core — more text
-  const textInner = scatterText(
+  orbGroup.add(scatterText(
     100,
     () => 0.03 + Math.random() * 0.03,
     () => R3 + 0.02,
-    [0.0005, 0.001],
-  );
-  orbGroup.add(textInner);
+    [0.06, 0.12],
+  ));
 
   // Floating ambient text between shells
-  const textAmbient = scatterText(
+  orbGroup.add(scatterText(
     400,
     () => 0.03,
     () => R3 + 0.2 + Math.random() * (R1 - R3 - 0.3),
-    [0.0003, 0.0006],
-  );
-  orbGroup.add(textAmbient);
+    [0.0216, 0.0432],
+  ));
 
   // ═══════════════════════════════════════════════
   // ORBITING DEBRIS / ROCKS
@@ -764,22 +795,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     });
 
     // Text drift
-    const driftGroups: [THREE.Group, number][] = [
-      [textOuter, 1],
-      [textInner, 2],
-      [textAmbient, 1.2],
-    ];
-    for (const [group, mult] of driftGroups) {
-      group.children.forEach((sp) => {
-        const u = sp.userData as SpriteDrift;
-        u.theta += u.speed * mult;
-        sp.position.set(
-          u.r * Math.sin(u.phi) * Math.cos(u.theta),
-          u.r * Math.cos(u.phi),
-          u.r * Math.sin(u.phi) * Math.sin(u.theta),
-        );
-      });
-    }
+    textTime.value = t;
 
     // Scan rings sweeping
     const scanY1 = Math.sin(t * 0.4) * R1;
@@ -848,6 +864,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
         mat.dispose();
       }
     });
+    atlasTexture.dispose();
     composer.dispose();
     renderer.dispose();
     renderer.domElement.remove();
