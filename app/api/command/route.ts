@@ -6,12 +6,6 @@ import OpenAI from "openai";
 
 const execAsync = promisify(exec);
 
-// Initialize OpenAI client pointing to Groq
-const openai = new OpenAI({
-  apiKey: process.env.GROQ_API_KEY,
-  baseURL: "https://api.groq.com/openai/v1",
-});
-
 const SYSTEM_PROMPT = `You are ULTRON, a highly advanced, intelligent holographic AI assistant created by Massna Ijaz. 
 You are polite, extremely capable, sharp, and speak in a concise, futuristic, slightly robotic but helpful tone.
 You can control the user's Android phone via ADB execution.
@@ -31,10 +25,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "No command provided" }, { status: 400 });
     }
 
-    console.log("Received user input:", command);
+    const apiKey = process.env.GROQ_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ error: "GROQ_API_KEY is not set" }, { status: 503 });
+    }
+
+    // Created per request: at module level a missing key breaks `next build`
+    const groq = new OpenAI({ apiKey, baseURL: "https://api.groq.com/openai/v1" });
 
     // 1. Call Groq LLM
-    const completion = await openai.chat.completions.create({
+    const completion = await groq.chat.completions.create({
       model: "llama-3.1-8b-instant",
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
@@ -45,8 +45,6 @@ export async function POST(req: Request) {
     });
 
     let aiResponse = completion.choices[0]?.message?.content || "I am sorry, I encountered an error in my neural network.";
-    
-    console.log("AI Output:", aiResponse);
 
     // 2. Check for [CMD: ...] tag
     const cmdMatch = aiResponse.match(/\[CMD:\s*(.*?)\]/i);
@@ -54,7 +52,6 @@ export async function POST(req: Request) {
 
     if (cmdMatch && cmdMatch[1]) {
       const extractedCommand = cmdMatch[1].trim();
-      console.log("Extracted Mobile Command:", extractedCommand);
 
       // Remove the [CMD: ...] tag from the spoken response
       aiResponse = aiResponse.replace(/\[CMD:\s*.*?\]/ig, "").trim();
@@ -66,7 +63,7 @@ export async function POST(req: Request) {
         const { stdout, stderr } = await execAsync(`python "${scriptPath}" "${extractedCommand}"`);
         if (stderr) console.warn("ADB Script stderr:", stderr);
         adbOutput = stdout.trim();
-      } catch (scriptErr: any) {
+      } catch (scriptErr) {
         console.error("Failed to execute ADB script:", scriptErr);
         adbOutput = "Failed to run adb script.";
       }
