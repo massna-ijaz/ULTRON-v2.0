@@ -29,7 +29,8 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
   const camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 500);
   camera.position.copy(HOME_POSITION);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  // No antialias: the composer renders offscreen, so it would only cost memory
+  const renderer = new THREE.WebGLRenderer();
   renderer.setSize(width, height);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -726,36 +727,42 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
   // ═══════════════════════════════════════════════
   // ANIMATION
   // ═══════════════════════════════════════════════
-  const clock = new THREE.Clock();
+  // Speeds below were tuned at 60 fps; `step` is the frame length in 60 fps frames
+  let t = 0;
+  let lastTime = 0;
   let flickerTimer = 0;
   let rafId = 0;
   let disposed = false;
 
-  function animate() {
+  function animate(now: number) {
     if (disposed) return;
     rafId = requestAnimationFrame(animate);
-    const t = clock.getElapsedTime();
+    // Capped so the orb does not jump after the tab was in the background
+    const delta = lastTime ? Math.min((now - lastTime) / 1000, 0.1) : 0;
+    lastTime = now;
+    t += delta;
+    const step = delta * 60;
 
     // Outer shell rotation
-    outerShell.rotation.y += 0.0015;
+    outerShell.rotation.y += 0.0015 * step;
     outerShell.rotation.x = Math.sin(t * 0.08) * 0.05;
 
     // Panel group follows shell but with slight offset
-    panelGroup.rotation.y += 0.0018;
+    panelGroup.rotation.y += 0.0018 * step;
     panelGroup.rotation.x = Math.sin(t * 0.08 + 0.5) * 0.04;
 
     // Secondary shell counter-rotates slowly
-    shell2.rotation.y -= 0.001;
+    shell2.rotation.y -= 0.001 * step;
     shell2.rotation.z = Math.sin(t * 0.12) * 0.03;
 
     // Inner core — opposite, faster
-    innerCore.rotation.y -= 0.005;
-    innerCore.rotation.z += 0.002;
+    innerCore.rotation.y -= 0.005 * step;
+    innerCore.rotation.z += 0.002 * step;
     innerCore.rotation.x = Math.cos(t * 0.1) * 0.08;
 
     // Innermost wireframe
-    icoWire.rotation.x += 0.008;
-    icoWire.rotation.y += 0.012;
+    icoWire.rotation.x += 0.008 * step;
+    icoWire.rotation.y += 0.012 * step;
 
     // Core pulse — dramatic surges but mostly transparent
     const wave1 = Math.sin(t * 1.2);
@@ -808,10 +815,10 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     (scanRing2.material as THREE.MeshBasicMaterial).opacity = 0.15 * scanS2;
 
     // Dust rotation
-    dustPoints.rotation.y += 0.0002;
+    dustPoints.rotation.y += 0.0002 * step;
 
     // Random flicker on some panels
-    flickerTimer += 0.016;
+    flickerTimer += delta;
     if (flickerTimer > 0.1) {
       flickerTimer = 0;
       panelGroup.children.forEach((p) => {
@@ -831,12 +838,13 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     composer.render();
   }
 
-  animate();
+  rafId = requestAnimationFrame(animate);
 
   // ——— RESIZE ———
   function onResize() {
     const w = container.clientWidth;
     const h = container.clientHeight;
+    if (!w || !h) return;
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     renderer.setSize(w, h);
@@ -863,6 +871,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
       }
     });
     atlasTexture.dispose();
+    composer.passes.forEach((pass) => pass.dispose());
     composer.dispose();
     renderer.dispose();
     renderer.domElement.remove();
