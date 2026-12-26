@@ -1,58 +1,68 @@
-import sys
+"""Run one whitelisted Android action through ADB.
+
+Exit code 0 means the action ran; anything else means it did not.
+"""
+import re
 import subprocess
+import sys
 
-def run_adb(command):
-    try:
-        # We use subprocess.run to execute adb commands
-        full_command = f"adb {command}"
-        print(f"Executing: {full_command}")
-        result = subprocess.run(full_command, shell=True, capture_output=True, text=True)
-        return result.stdout.strip()
-    except Exception as e:
-        print(f"Error executing adb: {e}")
-        return str(e)
 
-def process_voice_command(text):
+def launch(package):
+    return ["shell", "monkey", "-p", package, "-c", "android.intent.category.LAUNCHER", "1"]
+
+
+def key(code):
+    return ["shell", "input", "keyevent", str(code)]
+
+
+def swipe(x1, y1, x2, y2):
+    return ["shell", "input", "swipe", str(x1), str(y1), str(x2), str(y2)]
+
+
+# First match wins. Only these fixed argument lists ever reach adb.
+ACTIONS = [
+    (r"\bopen youtube\b", launch("com.google.android.youtube")),
+    (r"\bopen whatsapp\b", launch("com.whatsapp")),
+    (r"\bopen (browser|chrome)\b", launch("com.android.chrome")),
+    (r"\bgo home\b|\bhome screen\b", key(3)),
+    (r"\bgo back\b", key(4)),
+    (r"\bscroll down\b|\bswipe up\b", swipe(500, 1500, 500, 500)),
+    (r"\bscroll up\b|\bswipe down\b", swipe(500, 500, 500, 1500)),
+    (r"\bswipe left\b", swipe(800, 1000, 200, 1000)),
+    (r"\bswipe right\b", swipe(200, 1000, 800, 1000)),
+    (r"\block (the |my )?phone\b|\bturn off screen\b", key(26)),  # POWER
+    (r"\bwake up\b|\bturn on screen\b", key(224)),  # WAKEUP
+    (r"(?<!open )\b(play|pause)\b", key(85)),  # PLAY/PAUSE
+]
+
+
+def find_action(text):
     text = text.lower()
-    
-    if "open youtube" in text:
-        return run_adb("shell monkey -p com.google.android.youtube -c android.intent.category.LAUNCHER 1")
-    elif "open whatsapp" in text:
-        return run_adb("shell monkey -p com.whatsapp -c android.intent.category.LAUNCHER 1")
-    elif "open browser" in text or "open chrome" in text:
-        return run_adb("shell monkey -p com.android.chrome -c android.intent.category.LAUNCHER 1")
-    elif "go home" in text or "home screen" in text:
-        # Keyevent 3 is HOME
-        return run_adb("shell input keyevent 3")
-    elif "go back" in text:
-        # Keyevent 4 is BACK
-        return run_adb("shell input keyevent 4")
-    elif "scroll down" in text or "swipe up" in text:
-        # Swipe from bottom to top
-        return run_adb("shell input swipe 500 1500 500 500")
-    elif "scroll up" in text or "swipe down" in text:
-        # Swipe from top to bottom
-        return run_adb("shell input swipe 500 500 500 1500")
-    elif "swipe left" in text:
-        return run_adb("shell input swipe 800 1000 200 1000")
-    elif "swipe right" in text:
-        return run_adb("shell input swipe 200 1000 800 1000")
-    elif "lock phone" in text or "turn off screen" in text:
-        # Keyevent 26 is POWER
-        return run_adb("shell input keyevent 26")
-    elif "wake up" in text or "turn on screen" in text:
-        return run_adb("shell input keyevent 224") # WAKEUP
-    elif "play" in text or "pause" in text:
-        # Keyevent 85 is PLAY/PAUSE
-        return run_adb("shell input keyevent 85")
-    else:
-        return f"Command not recognized or no action defined for: {text}"
+    for pattern, args in ACTIONS:
+        if re.search(pattern, text):
+            return args
+    return None
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit("No command provided.")
+
+    args = find_action(sys.argv[1])
+    if args is None:
+        sys.exit(f"Command not recognized: {sys.argv[1]}")
+
+    try:
+        result = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=10)
+    except FileNotFoundError:
+        sys.exit("adb is not installed or not on PATH.")
+    except subprocess.TimeoutExpired:
+        sys.exit("adb timed out.")
+
+    if result.returncode != 0:
+        sys.exit(result.stderr.strip() or result.stdout.strip() or "adb failed.")
+    print(result.stdout.strip() or "OK")
+
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        command_text = sys.argv[1]
-        print(f"Received command: {command_text}")
-        result = process_voice_command(command_text)
-        print(f"Result: {result}")
-    else:
-        print("No command provided.")
+    main()
