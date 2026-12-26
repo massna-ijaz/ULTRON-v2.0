@@ -29,6 +29,13 @@ export default function JarvisOrb() {
   const isVoiceActiveRef = useRef(false);
   // Ref to track if we are currently speaking TTS (so we don't listen to ourselves)
   const isSpeakingRef = useRef(false);
+  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const flashError = useCallback((message: string) => {
+    clearTimeout(errorTimerRef.current);
+    setError(message);
+    errorTimerRef.current = setTimeout(() => setError(null), 4000);
+  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -38,9 +45,6 @@ export default function JarvisOrb() {
     return () => {
       trackerRef.current?.stop();
       trackerRef.current = null;
-      if (recognitionRef.current) {
-        recognitionRef.current.stop();
-      }
       scene.dispose();
       sceneRef.current = null;
     };
@@ -48,110 +52,109 @@ export default function JarvisOrb() {
 
   // Initialize Speech Recognition
   useEffect(() => {
-    if (typeof window !== "undefined") {
-      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-      if (SpeechRecognition) {
-        const recognition = new SpeechRecognition();
-        recognition.continuous = false; // We will manually restart it in onend
-        recognition.interimResults = false;
-        recognition.lang = "en-US";
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) return;
 
-        recognition.onresult = async (event: any) => {
-          const text = event.results[0][0].transcript;
-          console.log("Recognized:", text);
-          
-          try {
-            const res = await fetch('/api/command', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ command: text })
-            });
-            const data = await res.json();
-            
-            if (data.response) {
-              if ('speechSynthesis' in window) {
-                window.speechSynthesis.cancel();
-                isSpeakingRef.current = true;
-                
-                // Stop listening while speaking to avoid hearing itself
-                if (isVoiceActiveRef.current) {
-                  recognition.stop();
-                }
+    const recognition = new SpeechRecognition();
+    recognition.continuous = false; // We will manually restart it in onend
+    recognition.interimResults = false;
+    recognition.lang = "en-US";
 
-                const utterance = new SpeechSynthesisUtterance(data.response);
-                utterance.rate = 1.0;
-                utterance.pitch = 0.9;
-                
-                utterance.onend = () => {
-                  isSpeakingRef.current = false;
-                  // Restart listening if it's supposed to be active
-                  if (isVoiceActiveRef.current) {
-                    try { recognition.start(); } catch (e) {}
-                  }
-                };
-                
-                window.speechSynthesis.speak(utterance);
-              }
-            }
-          } catch (e) {
-            console.error("Failed to send command", e);
-          }
-        };
-
-        recognition.onerror = (event: any) => {
-          // 'no-speech' is common and harmless in continuous mode, don't show error
-          if (event.error !== 'no-speech') {
-            console.error("Speech recognition error", event.error);
-            setError(`VOICE ERROR: ${event.error}`);
-            setTimeout(() => setError(null), 3000);
-          }
-        };
-
-        recognition.onend = () => {
-          // If we should be listening, and we are not speaking, restart it
-          if (isVoiceActiveRef.current && !isSpeakingRef.current) {
-            try {
-              recognition.start();
-            } catch (e) {
-              console.error("Failed to restart recognition in onend", e);
-            }
-          } else if (!isVoiceActiveRef.current) {
-            setIsListening(false);
-          }
-        };
-
-        recognitionRef.current = recognition;
+    const listen = () => {
+      if (!isVoiceActiveRef.current || isSpeakingRef.current) return;
+      try {
+        recognition.start();
+      } catch {
+        // Already running
       }
-    }
-  }, []);
+    };
+
+    const speak = (text: string) => {
+      if (!("speechSynthesis" in window)) return;
+      window.speechSynthesis.cancel();
+      isSpeakingRef.current = true;
+      recognition.stop(); // Avoid hearing itself
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.rate = 1.0;
+      utterance.pitch = 0.9;
+      // A failed utterance fires onerror and never onend
+      utterance.onend = utterance.onerror = () => {
+        isSpeakingRef.current = false;
+        listen();
+      };
+      window.speechSynthesis.speak(utterance);
+    };
+
+    recognition.onresult = async (event: any) => {
+      const text = event.results[0][0].transcript;
+      try {
+        const res = await fetch("/api/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command: text }),
+        });
+        const data = await res.json();
+        if (!isVoiceActiveRef.current) return; // Turned off while waiting
+
+        if (data.error) flashError(`AI ERROR: ${data.error}`);
+        else if (data.adbError) flashError(`PHONE ERROR: ${data.adbError}`);
+        if (data.response) speak(data.response);
+      } catch (e) {
+        console.error("Failed to send command", e);
+        flashError("AI ERROR: SERVER NOT REACHABLE");
+      }
+    };
+
+    recognition.onerror = (event: any) => {
+      // Both are part of normal use: silence, and our own stop()
+      if (event.error === "no-speech" || event.error === "aborted") return;
+      console.error("Speech recognition error", event.error);
+      flashError(`VOICE ERROR: ${event.error}`);
+      // Retrying cannot fix a blocked or missing microphone; onend would loop forever
+      if (["not-allowed", "service-not-allowed", "audio-capture"].includes(event.error)) {
+        isVoiceActiveRef.current = false;
+      }
+    };
+
+    recognition.onend = () => {
+      if (isVoiceActiveRef.current) listen();
+      else setIsListening(false);
+    };
+
+    recognitionRef.current = recognition;
+    return () => {
+      isVoiceActiveRef.current = false;
+      recognition.abort();
+      window.speechSynthesis?.cancel();
+      recognitionRef.current = null;
+    };
+  }, [flashError]);
 
   const toggleListening = useCallback(() => {
-    if (!recognitionRef.current) {
-      setError("VOICE NOT SUPPORTED IN BROWSER");
-      setTimeout(() => setError(null), 3000);
+    const recognition = recognitionRef.current;
+    if (!recognition) {
+      flashError("VOICE NOT SUPPORTED IN BROWSER");
       return;
     }
-    
+
     if (isVoiceActiveRef.current) {
       isVoiceActiveRef.current = false;
       setIsListening(false);
-      recognitionRef.current.stop();
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      recognition.stop();
+      window.speechSynthesis?.cancel();
     } else {
       isVoiceActiveRef.current = true;
+      isSpeakingRef.current = false;
       setIsListening(true);
       setError(null);
-      isSpeakingRef.current = false;
       try {
-        recognitionRef.current.start();
-      } catch (e) {
-        console.error("Voice start error", e);
+        recognition.start();
+      } catch {
+        // Still stopping: onend starts it again
       }
     }
-  }, []);
-
+  }, [flashError]);
 
   const stopGestures = useCallback(() => {
     trackerRef.current?.stop();
@@ -316,7 +319,7 @@ export default function JarvisOrb() {
             aria-pressed={isListening}
             onClick={toggleListening}
           >
-            {isListening ? "LISTENING..." : "VOICE ON"}
+            {isListening ? "LISTENING..." : "VOICE OFF"}
           </button>
         </div>
         <div className="hud-row">
