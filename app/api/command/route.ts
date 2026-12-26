@@ -6,6 +6,8 @@ import OpenAI from "openai";
 
 const execAsync = promisify(exec);
 
+const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-20b";
+
 const SYSTEM_PROMPT = `You are ULTRON, a highly advanced, intelligent holographic AI assistant created by Massna Ijaz. 
 You are polite, extremely capable, sharp, and speak in a concise, futuristic, slightly robotic but helpful tone.
 You can control the user's Android phone via ADB execution.
@@ -35,13 +37,15 @@ export async function POST(req: Request) {
 
     // 1. Call Groq LLM
     const completion = await groq.chat.completions.create({
-      model: "llama-3.1-8b-instant",
+      model: MODEL,
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: command }
       ],
       temperature: 0.7,
-      max_tokens: 150,
+      // Reasoning tokens count towards this limit, so 150 could leave no answer
+      max_completion_tokens: 1024,
+      reasoning_effort: "low",
     });
 
     let aiResponse = completion.choices[0]?.message?.content || "I am sorry, I encountered an error in my neural network.";
