@@ -557,51 +557,47 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     new THREE.OctahedronGeometry(0.018, 0),
   ];
   interface DebrisOrbit {
+    mesh: THREE.InstancedMesh;
+    index: number;
     orbitR: number;
     speed: number;
     tiltX: number;
     tiltZ: number;
     phase: number;
   }
-  const debris: THREE.Mesh[] = [];
-  for (let i = 0; i < 250; i++) {
-    const geo = debrisGeos[Math.floor(Math.random() * debrisGeos.length)];
-    const mat = new THREE.MeshBasicMaterial({
-      color: Math.random() > 0.7 ? C_BRIGHT : C_MID,
-      transparent: true,
-      opacity: 0.3 + Math.random() * 0.6,
-      blending: THREE.AdditiveBlending,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    const orbitR = 1.2 + Math.random() * 4.0;
-    const speed = (0.08 + Math.random() * 0.6) * (Math.random() > 0.5 ? 1 : -1);
-    const tiltX = (Math.random() - 0.5) * Math.PI * 0.9;
-    const tiltZ = (Math.random() - 0.5) * Math.PI * 0.5;
-    const phase = Math.random() * Math.PI * 2;
-    mesh.userData = { orbitR, speed, tiltX, tiltZ, phase } satisfies DebrisOrbit;
-    debris.push(mesh);
+  const DEBRIS_COUNT = 250;
+  const debrisMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+  });
+  const debrisMeshes = debrisGeos.map((geo) => {
+    const mesh = new THREE.InstancedMesh(geo, debrisMat, DEBRIS_COUNT);
+    mesh.count = 0;
+    mesh.frustumCulled = false; // Instances move every frame
     orbGroup.add(mesh);
-
-    // ~15% get a faint trailing line
-    if (Math.random() > 0.85) {
-      const trailPts: THREE.Vector3[] = [];
-      for (let j = 0; j <= 15; j++) {
-        const a = -(j / 15) * 0.3;
-        trailPts.push(
-          new THREE.Vector3(
-            orbitR * Math.cos(a + phase),
-            orbitR * 0.08 * Math.sin(a * 3),
-            orbitR * Math.sin(a + phase),
-          ),
-        );
-      }
-      const trail = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(trailPts),
-        lineMat(C_FAINT, 0.08),
-      );
-      mesh.add(trail);
-    }
+    return mesh;
+  });
+  const debris: DebrisOrbit[] = [];
+  const debrisColor = new THREE.Color();
+  for (let i = 0; i < DEBRIS_COUNT; i++) {
+    const mesh = debrisMeshes[Math.floor(Math.random() * debrisMeshes.length)];
+    const index = mesh.count++;
+    // With additive blending, a dimmer color equals a lower opacity
+    debrisColor
+      .set(Math.random() > 0.7 ? C_BRIGHT : C_MID)
+      .multiplyScalar(0.3 + Math.random() * 0.6);
+    mesh.setColorAt(index, debrisColor);
+    debris.push({
+      mesh,
+      index,
+      orbitR: 1.2 + Math.random() * 4.0,
+      speed: (0.08 + Math.random() * 0.6) * (Math.random() > 0.5 ? 1 : -1),
+      tiltX: (Math.random() - 0.5) * Math.PI * 0.9,
+      tiltZ: (Math.random() - 0.5) * Math.PI * 0.5,
+      phase: Math.random() * Math.PI * 2,
+    });
   }
+  const debrisDummy = new THREE.Object3D();
 
   // ═══════════════════════════════════════════════
   // DUST PARTICLES — lots of them
@@ -782,17 +778,18 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     icoWireMat.opacity = Math.min(1, 0.5 + surge * 0.4);
 
     // Debris orbits
-    debris.forEach((d) => {
-      const u = d.userData as DebrisOrbit;
+    debrisDummy.rotation.set(t * 0.9, 0, t * 0.6);
+    for (const u of debris) {
       const a = t * u.speed + u.phase;
-      d.position.set(
+      debrisDummy.position.set(
         u.orbitR * Math.cos(a) * Math.cos(u.tiltX),
         u.orbitR * Math.sin(u.tiltX) * Math.sin(a * 0.8) + Math.sin(a * 0.3 + u.tiltZ) * 0.2,
         u.orbitR * Math.sin(a) * Math.cos(u.tiltZ),
       );
-      d.rotation.x += 0.015;
-      d.rotation.z += 0.01;
-    });
+      debrisDummy.updateMatrix();
+      u.mesh.setMatrixAt(u.index, debrisDummy.matrix);
+    }
+    for (const mesh of debrisMeshes) mesh.instanceMatrix.needsUpdate = true;
 
     // Text drift
     textTime.value = t;
@@ -854,6 +851,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     window.removeEventListener("resize", onResize);
     controls.dispose();
     scene.traverse((obj) => {
+      if (obj instanceof THREE.InstancedMesh) obj.dispose();
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
