@@ -266,7 +266,7 @@ export default function JarvisOrb() {
       {/* Cyber Header */}
       <div className="hud hud-header">
         <div className="hud-brand">
-          <div className="hud-title">ULTRON <span className="hud-badge">v2.0</span></div>
+          <h1 className="hud-title">ULTRON <span className="hud-badge">v2.0</span></h1>
           <div className="hud-subtitle">HOLOGRAPHIC AI INTERFACE // MASSNA BUILDS</div>
         </div>
         <div className="hud-status">
