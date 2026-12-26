@@ -41,7 +41,14 @@ export default function JarvisOrb() {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const scene = createOrbScene(container);
+    let scene: OrbSceneApi;
+    try {
+      scene = createOrbScene(container);
+    } catch (err) {
+      console.error("3D scene could not start:", err);
+      setError("3D VIEW NEEDS WEBGL");
+      return;
+    }
     sceneRef.current = scene;
     return () => {
       trackerRef.current?.stop();
@@ -167,7 +174,8 @@ export default function JarvisOrb() {
   const startGestures = useCallback(async () => {
     const video = videoRef.current;
     const overlay = overlayRef.current;
-    if (!video || !overlay || trackerRef.current || loadingTrackerRef.current) return;
+    if (!sceneRef.current || !video || !overlay) return;
+    if (trackerRef.current || loadingTrackerRef.current) return;
 
     setCamera("starting");
     setError(null);
