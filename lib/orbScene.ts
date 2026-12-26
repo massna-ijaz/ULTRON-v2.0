@@ -118,6 +118,34 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     });
   }
 
+  // ——— UTILITY: Merge static lines ———
+  // Collects polylines with their own color and opacity into one draw call.
+  // Additive blending makes the result independent of draw order.
+  function lineBatch() {
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const c = new THREE.Color();
+    return {
+      add(pts: THREE.Vector3[], color: number, opacity: number) {
+        c.set(color);
+        for (let i = 1; i < pts.length; i++) {
+          for (const p of [pts[i - 1], pts[i]]) {
+            positions.push(p.x, p.y, p.z);
+            colors.push(c.r, c.g, c.b, opacity);
+          }
+        }
+      },
+      build() {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+        const mat = lineMat(0xffffff);
+        mat.vertexColors = true;
+        return new THREE.LineSegments(geo, mat);
+      },
+    };
+  }
+
   // ——— UTILITY: Create ring at latitude ———
   function latRing(radius: number, lat: number, segs = 120) {
     const r = radius * Math.cos(lat);
@@ -127,7 +155,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
       const a = (i / segs) * Math.PI * 2;
       pts.push(new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)));
     }
-    return new THREE.BufferGeometry().setFromPoints(pts);
+    return pts;
   }
 
   // ——— UTILITY: Create meridian ———
@@ -143,13 +171,13 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
         ),
       );
     }
-    return new THREE.BufferGeometry().setFromPoints(pts);
+    return pts;
   }
 
   // ═══════════════════════════════════════════════
   // LAYER 1: OUTER SHELL — dense wireframe grid
   // ═══════════════════════════════════════════════
-  const outerShell = new THREE.Group();
+  const outerLines = lineBatch();
   const R1 = 2.0;
 
   // Dense latitude rings (30+)
@@ -157,19 +185,14 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     const lat = (i / 15) * (Math.PI / 2) * 0.95;
     const opacity = i % 3 === 0 ? 0.5 : 0.12;
     const color = i % 3 === 0 ? C_MID : C_FAINT;
-    outerShell.add(new THREE.Line(latRing(R1, lat), lineMat(color, opacity)));
+    outerLines.add(latRing(R1, lat), color, opacity);
   }
 
   // Dense meridians (24)
   for (let i = 0; i < 24; i++) {
     const lon = (i / 24) * Math.PI * 2;
     const isMajor = i % 6 === 0;
-    outerShell.add(
-      new THREE.Line(
-        meridian(R1, lon),
-        lineMat(isMajor ? C_MID : C_FAINT, isMajor ? 0.6 : 0.1),
-      ),
-    );
+    outerLines.add(meridian(R1, lon), isMajor ? C_MID : C_FAINT, isMajor ? 0.6 : 0.1);
   }
 
   // 4 bright cross meridians (the "plus" shape) — wide bands
@@ -183,9 +206,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
       const falloff = 1 - Math.abs(t) * 0.7; // brighter at center, dimmer at edges
       const opacity = 0.85 * falloff;
       const color = Math.abs(t) < 0.3 ? C_BRIGHT : C_MID;
-      outerShell.add(
-        new THREE.Line(meridian(R1, lon + offset, 200), lineMat(color, opacity)),
-      );
+      outerLines.add(meridian(R1, lon + offset, 200), color, opacity);
     }
   }
 
@@ -198,11 +219,10 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     const falloff = 1 - Math.abs(t) * 0.65;
     const opacity = 0.8 * falloff;
     const color = Math.abs(t) < 0.3 ? C_BRIGHT : C_MID;
-    outerShell.add(
-      new THREE.Line(latRing(R1, offset, 200), lineMat(color, opacity)),
-    );
+    outerLines.add(latRing(R1, offset, 200), color, opacity);
   }
 
+  const outerShell = outerLines.build();
   orbGroup.add(outerShell);
 
   // ═══════════════════════════════════════════════
@@ -218,8 +238,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
     radius: number,
     divisions = 4,
   ) {
-    const group = new THREE.Group();
-    const mat = lineMat(C_DIM, 0.25);
+    const lines = lineBatch();
 
     // horizontal lines
     for (let i = 0; i <= divisions; i++) {
@@ -235,7 +254,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
           ),
         );
       }
-      group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat));
+      lines.add(pts, C_DIM, 0.25);
     }
 
     // vertical lines
@@ -252,10 +271,10 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
           ),
         );
       }
-      group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat));
+      lines.add(pts, C_DIM, 0.25);
     }
 
-    return group;
+    return lines.build();
   }
 
   // Scatter panels across the sphere
@@ -278,7 +297,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
   // ═══════════════════════════════════════════════
   // LAYER 3: SECONDARY SHELL — offset, partial arcs
   // ═══════════════════════════════════════════════
-  const shell2 = new THREE.Group();
+  const shell2Lines = lineBatch();
   const R2 = 2.12;
 
   // Partial arcs at random latitudes
@@ -294,12 +313,7 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
       const a = startLon + (j / segs) * arcLen;
       pts.push(new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)));
     }
-    shell2.add(
-      new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(pts),
-        lineMat(C_MID, 0.2 + Math.random() * 0.3),
-      ),
-    );
+    shell2Lines.add(pts, C_MID, 0.2 + Math.random() * 0.3);
   }
 
   // Partial meridian arcs
@@ -319,19 +333,15 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
         ),
       );
     }
-    shell2.add(
-      new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(pts),
-        lineMat(C_DIM, 0.15 + Math.random() * 0.2),
-      ),
-    );
+    shell2Lines.add(pts, C_DIM, 0.15 + Math.random() * 0.2);
   }
+  const shell2 = shell2Lines.build();
   orbGroup.add(shell2);
 
   // ═══════════════════════════════════════════════
   // LAYER 4: INNER CORE — spiral geodesic
   // ═══════════════════════════════════════════════
-  const innerCore = new THREE.Group();
+  const innerLines = lineBatch();
   const R3 = 0.9;
 
   // Dense spirals
@@ -352,26 +362,22 @@ export function createOrbScene(container: HTMLElement): OrbSceneApi {
         ),
       );
     }
-    innerCore.add(
-      new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(pts),
-        lineMat(C_BRIGHT, 0.3 + Math.random() * 0.2),
-      ),
-    );
+    innerLines.add(pts, C_BRIGHT, 0.3 + Math.random() * 0.2);
   }
 
   // Inner latitude rings
   for (let i = -6; i <= 6; i++) {
     const lat = (i / 6) * (Math.PI / 2) * 0.9;
-    innerCore.add(new THREE.Line(latRing(R3, lat, 80), lineMat(C_DIM, 0.2)));
+    innerLines.add(latRing(R3, lat, 80), C_DIM, 0.2);
   }
 
   // Inner meridians
   for (let i = 0; i < 12; i++) {
     const lon = (i / 12) * Math.PI * 2;
-    innerCore.add(new THREE.Line(meridian(R3, lon, 80), lineMat(C_DIM, 0.15)));
+    innerLines.add(meridian(R3, lon, 80), C_DIM, 0.15);
   }
 
+  const innerCore = innerLines.build();
   orbGroup.add(innerCore);
 
   // ═══════════════════════════════════════════════
