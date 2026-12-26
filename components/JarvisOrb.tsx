@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createOrbScene, type OrbSceneApi } from "@/lib/orbScene";
-import { HandTracker, type TrackerStatus } from "@/lib/handTracker";
+import type { HandTracker, TrackerStatus } from "@/lib/handTracker";
 
 type CameraState = "off" | "starting" | "on" | "error";
 
@@ -18,6 +18,7 @@ export default function JarvisOrb() {
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<OrbSceneApi | null>(null);
   const trackerRef = useRef<HandTracker | null>(null);
+  const loadingTrackerRef = useRef(false);
   const recognitionRef = useRef<any>(null);
 
   const [camera, setCamera] = useState<CameraState>("off");
@@ -166,12 +167,23 @@ export default function JarvisOrb() {
   const startGestures = useCallback(async () => {
     const video = videoRef.current;
     const overlay = overlayRef.current;
-    if (!video || !overlay || trackerRef.current) return;
+    if (!video || !overlay || trackerRef.current || loadingTrackerRef.current) return;
 
     setCamera("starting");
     setError(null);
 
-    const tracker = new HandTracker(video, overlay, {
+    // MediaPipe is only downloaded when gestures are first turned on
+    loadingTrackerRef.current = true;
+    const loaded = await import("@/lib/handTracker").catch(() => null);
+    loadingTrackerRef.current = false;
+    if (!sceneRef.current) return; // Page closed while loading
+    if (!loaded) {
+      setCamera("error");
+      setError("TRACKING INIT FAILED (DOWNLOAD ERROR)");
+      return;
+    }
+
+    const tracker = new loaded.HandTracker(video, overlay, {
       onRotate: (dt, dp) => sceneRef.current?.rotateBy(dt, dp),
       onZoom: (factor) => sceneRef.current?.zoomBy(factor),
       onStatus: setStatus,
