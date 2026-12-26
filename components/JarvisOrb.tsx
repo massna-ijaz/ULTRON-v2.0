@@ -176,12 +176,13 @@ export default function JarvisOrb() {
     trackerRef.current = tracker;
 
     try {
-      await tracker.start();
-      setCamera("on");
+      if (await tracker.start()) setCamera("on");
     } catch (err) {
+      tracker.stop();
+      // Turned off (and maybe on again) while starting: not this run's state to change
+      if (trackerRef.current !== tracker) return;
       console.error("Hand tracking initialization error:", err);
       trackerRef.current = null;
-      tracker.stop();
       setCamera("error");
       const message = err instanceof Error ? err.message : String(err);
       setError(

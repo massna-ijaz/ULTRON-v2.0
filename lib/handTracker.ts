@@ -59,6 +59,7 @@ export class HandTracker {
   private stream: MediaStream | null = null;
   private rafId = 0;
   private running = false;
+  private stopped = false;
   private lastVideoTime = -1;
 
   // keyed by handedness label so state survives re-ordering between frames
@@ -78,17 +79,27 @@ export class HandTracker {
     this.callbacks = callbacks;
   }
 
-  async start(): Promise<void> {
-    this.stream = await navigator.mediaDevices.getUserMedia({
+  /** Resolves true once tracking runs, or false if stop() was called meanwhile. */
+  async start(): Promise<boolean> {
+    if (!navigator.mediaDevices) {
+      throw new Error("CAMERA NEEDS HTTPS OR LOCALHOST");
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: 640, height: 480, facingMode: "user" },
       audio: false,
     });
-    this.video.srcObject = this.stream;
+    if (this.stopped) {
+      stream.getTracks().forEach((t) => t.stop());
+      return false;
+    }
+    this.stream = stream;
+    this.video.srcObject = stream;
     await new Promise<void>((resolve) => {
       if (this.video.readyState >= 2) resolve();
       else this.video.onloadeddata = () => resolve();
     });
     await this.video.play().catch(() => {});
+    if (this.stopped) return false;
 
     let fileset;
     try {
@@ -96,6 +107,8 @@ export class HandTracker {
     } catch {
       fileset = await FilesetResolver.forVisionTasks(WASM_CDN);
     }
+
+    if (this.stopped) return false;
 
     const options = {
       baseOptions: { modelAssetPath: MODEL_LOCAL, delegate: "GPU" as const },
@@ -105,29 +118,37 @@ export class HandTracker {
       minHandPresenceConfidence: 0.6,
       minTrackingConfidence: 0.6,
     };
+    let landmarker: HandLandmarker;
     try {
-      this.landmarker = await HandLandmarker.createFromOptions(fileset, options);
+      landmarker = await HandLandmarker.createFromOptions(fileset, options);
     } catch {
       try {
         // Fallback to CPU delegate with local model
-        this.landmarker = await HandLandmarker.createFromOptions(fileset, {
+        landmarker = await HandLandmarker.createFromOptions(fileset, {
           ...options,
           baseOptions: { ...options.baseOptions, delegate: "CPU" as const },
         });
       } catch {
         // Fallback to CDN model
-        this.landmarker = await HandLandmarker.createFromOptions(fileset, {
+        landmarker = await HandLandmarker.createFromOptions(fileset, {
           ...options,
           baseOptions: { modelAssetPath: MODEL_CDN, delegate: "CPU" as const },
         });
       }
     }
 
+    if (this.stopped) {
+      landmarker.close();
+      return false;
+    }
+    this.landmarker = landmarker;
     this.running = true;
     this.loop();
+    return true;
   }
 
   stop(): void {
+    this.stopped = true;
     this.running = false;
     cancelAnimationFrame(this.rafId);
     this.landmarker?.close();
