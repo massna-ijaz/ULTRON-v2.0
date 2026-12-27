@@ -96,4 +96,4 @@ The file `.env.local` is missing or has no key in it. Add the key and restart `n
 
 ## License
 
-Distributed under the MIT License. Built by [Massna Ijaz](https://github.com/massna-ijaz).
+Distributed under the MIT License. Built by [Massna Ijaz](https://github.com/massna-ijaz), Machine Learning Engineer and Computer Vision Researcher. Portfolio: [massna-ijaz-portfolio.vercel.app](https://massna-ijaz-portfolio.vercel.app)
