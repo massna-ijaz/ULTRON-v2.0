@@ -1,0 +1,2 @@
+# MediaPipe runtime copied from the npm package, not written for this project
+public/wasm/** linguist-vendored
