@@ -1,91 +1,99 @@
-# ⚡ ULTRON v2.0 — Holographic AI Interface
+# ULTRON v2.0: 3D holographic AI voice assistant
 
-A state-of-the-art **3D Holographic Cybernetic Core** powered by **Next.js**, **Three.js**, **MediaPipe Hand Landmarker**, and **Groq LLM / Speech Recognition**. Interact with ULTRON via real-time webcam gesture controls, voice commands, and direct mobile device integration via Android ADB execution.
+ULTRON v2.0 is a browser-based AI assistant shown as a glowing 3D orb. You can talk to it, spin and zoom it with bare-hand gestures through a webcam, and use it to control an Android phone through ADB. Massna Ijaz builds and maintains it with Next.js 16, Three.js, MediaPipe and a language model hosted on Groq.
 
-> 🔮 **Engineered & Maintained by Massna Ijaz**
+![ULTRON v2.0 holographic orb with voice and gesture buttons](app/opengraph-image.jpg)
 
----
+## Features
 
-## ✨ Features
+- 3D orb drawn with Three.js and WebGL, with bloom, scanlines and a colour-shift effect
+- Hand tracking for up to two hands with MediaPipe Hand Landmarker, running on your own device
+- Voice conversation: the browser turns speech into text, `openai/gpt-oss-20b` on Groq answers, and the browser reads the answer aloud
+- Android control by voice: open YouTube, WhatsApp or Chrome, go home or back, scroll, swipe, play or pause, lock and wake
+- Mouse, touch and keyboard controls
 
-- **🌐 3D Interactive Cybernetic Core**: Built using WebGL & Three.js with layered wireframe shells, core particle nodes, volumetric bloom, scanlines, and chromatic aberration post-processing.
-- **🖐️ Bare-Hand Gesture Tracking**: Powered by Google MediaPipe Vision. Control camera orientation and orbital zoom with intuitive single and dual-hand pinch dynamics.
-- **🎙️ Real-time Voice Assistant**: Natural spoken dialogue integrated with Groq LLM (`llama-3.1-8b-instant`) and Speech Synthesis.
-- **📱 Android Device Command Execution**: Trigger physical actions on connected mobile devices (e.g., launch apps, go home, scroll, lock screen) directly via automated ADB integration scripts.
-- **💻 Dynamic HUD Display**: Futuristic sci-fi heads-up display featuring system diagnostics, status badges, and instant keyboard shortcuts.
+## Quick start
 
----
+You need Node.js 20.9 or newer and a free API key from [Groq](https://console.groq.com/keys).
 
-## 🚀 Quick Start
-
-### 1. Prerequisites
-- Node.js 18+
-- Python 3.x (with ADB tools configured if device control is desired)
-
-### 2. Environment Setup
-Create a `.env.local` file in the project root:
-```env
-GROQ_API_KEY=your_groq_api_key_here
-```
-
-### 3. Installation & Local Execution
 ```bash
-# Install dependencies
+git clone https://github.com/massna-ijaz/ULTRON-v2.0.git
+cd ULTRON-v2.0
 npm install
-
-# Launch development server
+cp .env.example .env.local   # then put your Groq key in .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open http://localhost:3000 in Chrome or Edge. The orb and the gestures work without a key; voice replies need one.
 
----
+### Settings
 
-## 🕹️ Controls
+`.env.local` accepts these values:
 
-### 🖱️ Mouse & Touch Controls
-| Input | Function |
+| Name | Needed | Purpose |
+| :--- | :--- | :--- |
+| `GROQ_API_KEY` | For voice | Key for the Groq API |
+| `GROQ_MODEL` | No | Another Groq model that supports reasoning effort, default `openai/gpt-oss-20b` |
+| `NEXT_PUBLIC_SITE_URL` | When deployed | Public address, used in the sitemap and link previews |
+
+### Android phone control
+
+Phone control needs Python 3 and [ADB](https://developer.android.com/tools/adb) on the computer that runs ULTRON.
+
+1. Turn on USB debugging in the phone's developer options.
+2. Connect the phone by USB and accept the prompt on its screen.
+3. Run `adb devices` and check that the phone is listed.
+4. Press `V` in ULTRON and say "open YouTube".
+
+## Controls
+
+| Input | Action |
 | :--- | :--- |
-| **Drag** | Rotate Orb View |
-| **Scroll / Pinch** | Zoom Camera In / Out |
+| Drag | Rotate the orb |
+| Scroll or pinch on a touchscreen | Zoom |
+| Pinch thumb and index finger, then move the hand | Rotate the orb by webcam |
+| Pinch with both hands, then move them apart or together | Zoom by webcam |
+| `G` | Hand gestures on or off |
+| `V` | Voice on or off |
+| `R` | Reset the view |
+| `+` and `-` | Zoom in and out |
 
-### 🖐️ Hand Gestures (Webcam)
-Activate by clicking **GESTURES OFF** or pressing `G`:
-| Gesture | Action |
-| :--- | :--- |
-| **Single Hand Pinch (Thumb + Index)** & Move | Rotate Hologram |
-| **Dual Hand Pinch** & Spread / Pinch | Dynamic Zoom In / Out |
+## How it works
 
-### ⌨️ Keyboard Shortcuts
-| Key | Action |
-| :--- | :--- |
-| `G` | Toggle Hand Gesture Tracking |
-| `V` | Toggle Voice Interaction |
-| `R` | Reset Holographic View |
-| `+` / `-` | Zoom In / Zoom Out |
-
----
-
-## 📂 Architecture Overview
+When you speak, the browser sends the recognised text to `app/api/command/route.ts`. That route asks the Groq model for a reply. If the reply contains a phone command, the route passes it to `scripts/adb_control.py`, which runs it only when it matches one of 12 fixed actions.
 
 ```
-├── app/
-│   ├── api/command/route.ts   # Groq LLM & ADB command parser endpoint
-│   ├── globals.css            # Sci-Fi HUD styles & shader overlay filters
-│   └── page.tsx               # Primary interface route
-├── components/
-│   └── JarvisOrb.tsx          # Main HUD controller & speech engine glue
-├── lib/
-│   ├── orbScene.ts            # Three.js WebGL 3D holographic rendering pipeline
-│   └── handTracker.ts         # MediaPipe gesture detection & landmark tracking
-├── scripts/
-│   └── adb_control.py         # Python bridge for executing Android ADB commands
-└── README.md
+app/api/command/route.ts   Voice endpoint: Groq request and phone commands
+app/layout.tsx             Page metadata and structured data
+components/JarvisOrb.tsx   Buttons, keyboard, voice and webcam panel
+lib/orbScene.ts            Three.js scene
+lib/handTracker.ts         MediaPipe hand tracking and pinch detection
+lib/site.ts                Site title, description and address
+scripts/adb_control.py     Runs the allowed ADB actions
 ```
 
----
+## FAQ
 
-## 📄 License
+### Does ULTRON send my webcam video anywhere?
 
-Distributed under the MIT License. Built with passion by Massna Ijaz.
+No. MediaPipe processes the video inside your browser. Voice is different: the recognised text goes to Groq, and Chrome may use Google's servers to recognise speech.
 
+### Which browsers does it work in?
+
+The orb needs a browser with WebGL 2. Voice input needs the Web Speech API, which Chrome, Edge and Safari have and Firefox does not enable. ULTRON then shows "VOICE NOT SUPPORTED IN BROWSER".
+
+### Can I use ULTRON without an Android phone?
+
+Yes. The orb, the gestures and the voice chat work without a phone, Python or ADB.
+
+### Is it safe to put ULTRON on a public server?
+
+Not with a Groq key or a connected phone. The voice endpoint has no login, so anyone who can open the page could use your key and send commands to your phone. To accept connections only from your own computer, run `npm run dev -- -H localhost`.
+
+### Why does it say "GROQ_API_KEY is not set"?
+
+The file `.env.local` is missing or has no key in it. Add the key and restart `npm run dev`.
+
+## License
+
+Distributed under the MIT License. Built by [Massna Ijaz](https://github.com/massna-ijaz).
