@@ -1,0 +1,20 @@
+# ULTRON v2.0
+
+> ULTRON v2.0 is a browser-based AI assistant shown as a 3D holographic orb. It answers by voice, follows bare-hand gestures through a webcam and controls an Android phone through ADB. Massna Ijaz builds and maintains it.
+
+- Built with: Next.js 16, React 19, Three.js, MediaPipe Hand Landmarker, TypeScript and Python
+- Language model: openai/gpt-oss-20b on Groq
+- Needs: Node.js 20.9 or newer, and a Groq API key for voice
+- Hand tracking runs in the browser, so webcam video stays on the device
+- Phone control is limited to 12 fixed ADB actions
+
+## Source
+
+- [README](https://github.com/massna-ijaz/ULTRON-v2.0): setup, controls and FAQ
+- [Voice endpoint](https://github.com/massna-ijaz/ULTRON-v2.0/blob/main/app/api/command/route.ts): Groq request and phone commands
+- [3D scene](https://github.com/massna-ijaz/ULTRON-v2.0/blob/main/lib/orbScene.ts): Three.js orb
+- [Hand tracking](https://github.com/massna-ijaz/ULTRON-v2.0/blob/main/lib/handTracker.ts): pinch detection
+
+## Author
+
+- [Massna Ijaz on GitHub](https://github.com/massna-ijaz)
